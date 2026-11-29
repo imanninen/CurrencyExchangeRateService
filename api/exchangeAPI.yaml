@@ -1,0 +1,268 @@
+openapi: 3.1.0
+info:
+  title: Currency Exchange Rate Service API
+  description: Asynchronous currency exchange rate quote update service.
+  version: 1.0.0
+
+paths:
+  /api/v1/rate-updates:
+    post:
+      summary: Request a background exchange rate update
+      description: >
+        Enqueues an asynchronous background task to fetch the latest exchange rate
+        for a currency pair and returns an update identifier.
+      operationId: createRateUpdate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRateUpdateRequest"
+      responses:
+        "202":
+          description: Rate update accepted for background processing
+          headers:
+            Location:
+              description: Relative URL to poll the rate update status and result
+              schema:
+                type: string
+                examples:
+                  - "/api/v1/rate-updates/7c9e6679-7425-40de-944b-e07fc1f90ae7"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateRateUpdateResponse"
+        "400":
+          description: Invalid request payload or currency pair format
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/v1/rate-updates/{update_id}:
+    get:
+      summary: Get updated quote by update identifier
+      description: >
+        Returns the current status of the background update and, once completed,
+        the updated exchange rate quote and update timestamp (converted to X-Timezone
+        if provided, otherwise UTC).
+      operationId: getRateUpdateByID
+      parameters:
+        - name: update_id
+          in: path
+          required: true
+          description: Unique identifier returned when requesting the rate update
+          schema:
+            type: string
+            format: uuid
+            examples:
+              - "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+        - $ref: "#/components/parameters/TimezoneHeader"
+      responses:
+        "200":
+          description: Rate update status, quote price, and update timestamp
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RateUpdateResponse"
+        "400":
+          description: Invalid update_id format or unsupported X-Timezone value
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Update identifier not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/v1/rates/latest:
+    get:
+      summary: Get latest exchange rate quote
+      description: >
+        Returns the most recently updated exchange rate quote price and update timestamp
+        for the specified currency pair (converted to X-Timezone if provided, otherwise UTC).
+      operationId: getLatestRate
+      parameters:
+        - name: pair
+          in: query
+          required: true
+          description: Currency pair in BASE/TARGET ISO 4217 format (e.g., EUR/MXN)
+          schema:
+            $ref: "#/components/schemas/CurrencyPair"
+        - $ref: "#/components/parameters/TimezoneHeader"
+      responses:
+        "200":
+          description: Latest exchange rate quote price and update timestamp
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LatestRateResponse"
+        "400":
+          description: Invalid currency pair format or unsupported X-Timezone value
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: No quote found for the requested currency pair
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+components:
+  parameters:
+    TimezoneHeader:
+      name: X-Timezone
+      in: header
+      required: false
+      description: >
+        Optional IANA timezone identifier (e.g., Europe/Berlin, Europe/Moscow,
+        America/Mexico_City) used to convert updated_at timestamps to the user's
+        local timezone. Defaults to UTC if omitted.
+      schema:
+        $ref: "#/components/schemas/Timezone"
+
+  schemas:
+    CurrencyPair:
+      type: string
+      pattern: "^[A-Z]{3}/[A-Z]{3}$"
+      description: Currency pair in BASE/TARGET ISO 4217 format
+      examples:
+        - "EUR/MXN"
+
+    Timezone:
+      type: string
+      minLength: 1
+      maxLength: 64
+      description: IANA time zone identifier
+      examples:
+        - "Europe/Berlin"
+
+    RateUpdateStatus:
+      type: string
+      description: Processing state of the asynchronous rate update
+      enum:
+        - pending
+        - completed
+        - failed
+      examples:
+        - "completed"
+
+    CreateRateUpdateRequest:
+      type: object
+      required:
+        - pair
+      properties:
+        pair:
+          $ref: "#/components/schemas/CurrencyPair"
+
+    CreateRateUpdateResponse:
+      type: object
+      required:
+        - update_id
+        - status
+      properties:
+        update_id:
+          type: string
+          format: uuid
+          description: Identifier used to poll the background update result
+          examples:
+            - "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+        status:
+          $ref: "#/components/schemas/RateUpdateStatus"
+
+    RateUpdateResponse:
+      type: object
+      required:
+        - update_id
+        - pair
+        - status
+      properties:
+        update_id:
+          type: string
+          format: uuid
+          examples:
+            - "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+        pair:
+          $ref: "#/components/schemas/CurrencyPair"
+        status:
+          $ref: "#/components/schemas/RateUpdateStatus"
+        rate:
+          type: number
+          format: double
+          description: Updated exchange rate quote price (present when status is completed)
+          examples:
+            - 21.4385
+        updated_at:
+          type: string
+          format: date-time
+          description: >
+            Timestamp when the quote was updated, formatted as RFC 3339 in the requested
+            X-Timezone (or UTC by default). Present when status is completed.
+          examples:
+            - "2026-11-28T21:41:00+01:00"
+        error:
+          type: string
+          description: Failure reason when status is failed
+
+    LatestRateResponse:
+      type: object
+      required:
+        - pair
+        - rate
+        - updated_at
+      properties:
+        pair:
+          $ref: "#/components/schemas/CurrencyPair"
+        rate:
+          type: number
+          format: double
+          description: Latest exchange rate quote price
+          examples:
+            - 21.4385
+        updated_at:
+          type: string
+          format: date-time
+          description: >
+            Timestamp when the quote was last updated, formatted as RFC 3339 in the
+            requested X-Timezone (or UTC by default).
+          examples:
+            - "2026-11-28T21:41:00+01:00"
+
+    ErrorResponse:
+      type: object
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+          examples:
+            - "INVALID_CURRENCY_PAIR"
+        message:
+          type: string
+          examples:
+            - "pair must match format XXX/YYY (e.g. EUR/MXN)"
+  

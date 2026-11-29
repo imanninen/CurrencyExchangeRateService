@@ -1,0 +1,21 @@
+services:
+  currency-exchange:
+    build:
+      context: ..
+      dockerfile: deployment/Dockerfile
+    environment:
+      SERVICE_HOST: ${SERVICE_HOST:-0.0.0.0}
+      SERVICE_PORT: ${SERVICE_PORT:-8080}
+      EXTERNAL_API_KEY: ${EXTERNAL_API_KEY}
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable
+    ports:
+      - "${SERVICE_PORT:-8080}:${SERVICE_PORT:-8080}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:17-alpine
+
+
+
