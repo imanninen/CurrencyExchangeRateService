@@ -15,4 +15,5 @@ The contract is defined in **OpenAPI 3.1.0** (`api/exchangeAPI.yaml`) with `serv
 | `POST` | `/api/v1/rate-updates` | `createRateUpdate` | Enqueues a background quote update for a currency pair and returns `202 Accepted` with `update_id`. |
 | `GET` | `/api/v1/rate-updates/{update_id}` | `getRateUpdateByID` | Returns the update status (`pending`, `completed`, `failed`), updated `rate`, and `updated_at` timestamp. |
 
-
+Generate code with command:
+`go tool oapi-codegen -config api/oapi-codegen.yaml api/exchangeAPI.yaml`
