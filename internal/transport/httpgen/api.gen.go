@@ -40,28 +40,23 @@ func (e RateUpdateStatus) Valid() bool {
 
 // CreateRateUpdateRequest defines model for CreateRateUpdateRequest.
 type CreateRateUpdateRequest struct {
-	// Pair Currency pair in BASE/TARGET ISO 4217 format
+	// Pair Currency pair in BASE/TARGET format (3-4 uppercase letters per currency code)
 	//
-	// Examples: EUR/MXN
+	// Examples: EUR/MXN, EUR/USDT
 	Pair CurrencyPair `json:"pair"`
 }
 
 // CreateRateUpdateResponse defines model for CreateRateUpdateResponse.
 type CreateRateUpdateResponse struct {
-	// Status Processing state of the asynchronous rate update
-	//
-	// Examples: completed
-	Status RateUpdateStatus `json:"status"`
-
 	// UpdateId Identifier used to poll the background update result
 	//
 	// Examples: 7c9e6679-7425-40de-944b-e07fc1f90ae7
 	UpdateId openapi_types.UUID `json:"update_id"`
 }
 
-// CurrencyPair Currency pair in BASE/TARGET ISO 4217 format
+// CurrencyPair Currency pair in BASE/TARGET format (3-4 uppercase letters per currency code)
 //
-// Examples: EUR/MXN
+// Examples: EUR/MXN, EUR/USDT
 type CurrencyPair = string
 
 // ErrorResponse defines model for ErrorResponse.
@@ -69,15 +64,36 @@ type ErrorResponse struct {
 	// Code Examples: INVALID_CURRENCY_PAIR
 	Code string `json:"code"`
 
-	// Message Examples: pair must match format XXX/YYY (e.g. EUR/MXN)
+	// Message Examples: pair must match format BASE/TARGET with 3-4 uppercase letters (e.g. EUR/MXN, EUR/USDT)
 	Message string `json:"message"`
+}
+
+// FailedRateUpdateResponse Failed background rate update status and error details
+type FailedRateUpdateResponse struct {
+	// Error Failure reason when the background update fails
+	//
+	// Examples: external exchange rate provider unavailable
+	Error string `json:"error"`
+
+	// Pair Currency pair in BASE/TARGET format (3-4 uppercase letters per currency code)
+	//
+	// Examples: EUR/MXN, EUR/USDT
+	Pair CurrencyPair `json:"pair"`
+
+	// Status Processing state of the asynchronous rate update
+	//
+	// Examples: completed
+	Status RateUpdateStatus `json:"status"`
+
+	// UpdateId Examples: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+	UpdateId openapi_types.UUID `json:"update_id"`
 }
 
 // LatestRateResponse defines model for LatestRateResponse.
 type LatestRateResponse struct {
-	// Pair Currency pair in BASE/TARGET ISO 4217 format
+	// Pair Currency pair in BASE/TARGET format (3-4 uppercase letters per currency code)
 	//
-	// Examples: EUR/MXN
+	// Examples: EUR/MXN, EUR/USDT
 	Pair CurrencyPair `json:"pair"`
 
 	// Rate Latest exchange rate quote price
@@ -92,20 +108,33 @@ type LatestRateResponse struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
-// RateUpdateResponse defines model for RateUpdateResponse.
-type RateUpdateResponse struct {
-	// Error Failure reason when status is failed
-	Error *string `json:"error,omitempty"`
-
-	// Pair Currency pair in BASE/TARGET ISO 4217 format
+// PendingRateUpdateResponse In-progress rate update status before quote price and update timestamp are available
+type PendingRateUpdateResponse struct {
+	// Pair Currency pair in BASE/TARGET format (3-4 uppercase letters per currency code)
 	//
-	// Examples: EUR/MXN
+	// Examples: EUR/MXN, EUR/USDT
 	Pair CurrencyPair `json:"pair"`
 
-	// Rate Updated exchange rate quote price (present when status is completed)
+	// Status Processing state of the asynchronous rate update
+	//
+	// Examples: completed
+	Status RateUpdateStatus `json:"status"`
+
+	// UpdateId Examples: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+	UpdateId openapi_types.UUID `json:"update_id"`
+}
+
+// RateUpdateResponse Completed rate update result with quote price and update timestamp
+type RateUpdateResponse struct {
+	// Pair Currency pair in BASE/TARGET format (3-4 uppercase letters per currency code)
+	//
+	// Examples: EUR/MXN, EUR/USDT
+	Pair CurrencyPair `json:"pair"`
+
+	// Rate Updated exchange rate quote price
 	//
 	// Examples: 21.4385
-	Rate *float64 `json:"rate,omitempty"`
+	Rate float64 `json:"rate"`
 
 	// Status Processing state of the asynchronous rate update
 	//
@@ -115,11 +144,11 @@ type RateUpdateResponse struct {
 	// UpdateId Examples: 7c9e6679-7425-40de-944b-e07fc1f90ae7
 	UpdateId openapi_types.UUID `json:"update_id"`
 
-	// UpdatedAt Timestamp when the quote was updated, formatted as RFC 3339 in the requested X-Timezone (or UTC by default). Present when status is completed.
+	// UpdatedAt Timestamp when the quote was updated, formatted as RFC 3339 in the requested X-Timezone (or UTC by default).
 	//
 	//
 	// Examples: 2026-11-28T21:41:00+01:00
-	UpdatedAt *time.Time `json:"updated_at,omitempty"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // RateUpdateStatus Processing state of the asynchronous rate update
@@ -145,7 +174,7 @@ type GetRateUpdateByIDParams struct {
 
 // GetLatestRateParams defines parameters for GetLatestRate.
 type GetLatestRateParams struct {
-	// Pair Currency pair in BASE/TARGET ISO 4217 format (e.g., EUR/MXN)
+	// Pair Currency pair in BASE/TARGET format with 3-4 uppercase letters per code (e.g., EUR/MXN, EUR/USDT)
 	Pair CurrencyPair `form:"pair" json:"pair"`
 
 	// XTimezone Optional IANA timezone identifier (e.g., Europe/Berlin, Europe/Moscow, America/Mexico_City) used to convert updated_at timestamps to the user's local timezone. Defaults to UTC if omitted.
@@ -511,6 +540,20 @@ func (response GetRateUpdateByID200JSONResponse) VisitGetRateUpdateByIDResponse(
 	return err
 }
 
+type GetRateUpdateByID202JSONResponse PendingRateUpdateResponse
+
+func (response GetRateUpdateByID202JSONResponse) VisitGetRateUpdateByIDResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetRateUpdateByID400JSONResponse ErrorResponse
 
 func (response GetRateUpdateByID400JSONResponse) VisitGetRateUpdateByIDResponse(w http.ResponseWriter) error {
@@ -535,6 +578,20 @@ func (response GetRateUpdateByID404JSONResponse) VisitGetRateUpdateByIDResponse(
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRateUpdateByID422JSONResponse FailedRateUpdateResponse
+
+func (response GetRateUpdateByID422JSONResponse) VisitGetRateUpdateByIDResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
 	_, err := buf.WriteTo(w)
 	return err
 }

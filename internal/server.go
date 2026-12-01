@@ -2,6 +2,7 @@ package internal
 
 import (
 	"CurrencyExchangeRateService/internal/config"
+	"CurrencyExchangeRateService/internal/transport/httpgen"
 	"context"
 	"errors"
 	"log"
@@ -11,17 +12,15 @@ import (
 	"time"
 )
 
-func LaunchWithGracefulShutdown(cnf *config.ServiceConfig) {
+func LaunchWithGracefulShutdown(cnf *config.ServiceConfig, extCnf *config.ExternalAPIConfig) {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
 	mux := http.NewServeMux()
+	service := NewCurrencyExchangeRateService(extCnf)
+	strictHandler := httpgen.NewStrictHandler(service, []httpgen.StrictMiddlewareFunc{})
 
-	// todo: register nadlers here
-
-	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	})
+	httpgen.HandlerFromMux(strictHandler, mux)
 
 	srv := &http.Server{
 		Addr:         cnf.Address(),

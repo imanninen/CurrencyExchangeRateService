@@ -5,14 +5,17 @@ import (
 	"os"
 
 	"github.com/joho/godotenv"
-	_ "github.com/joho/godotenv"
 )
 
 type ServiceConfig struct {
+	ServiceHost string
+	ServicePort string
+	DatabaseURL string
+}
+
+type ExternalAPIConfig struct {
 	ExternalAPIKey string
-	ServiceHost    string
-	ServicePort    string
-	DatabaseURL    string
+	BaseURL        string
 }
 
 func (c *ServiceConfig) Address() string {
@@ -28,9 +31,19 @@ func LoadConfig() (*ServiceConfig, error) {
 	}
 
 	return &ServiceConfig{
-		ExternalAPIKey: os.Getenv("EXTERNAL_API_KEY"),
-		ServicePort:    port,
-		ServiceHost:    os.Getenv("SERVICE_HOST"),
-		DatabaseURL:    os.Getenv("DATABASE_URL"),
+		ServicePort: port,
+		ServiceHost: os.Getenv("SERVICE_HOST"),
+		DatabaseURL: os.Getenv("DATABASE_URL"),
 	}, nil
+}
+
+func LoadExternalAPIConfig() *ExternalAPIConfig {
+	_ = godotenv.Load()
+
+	externalAPIKey := os.Getenv("EXTERNAL_API_KEY")
+	baseURL := "https://api.currencybeacon.com/v1"
+	return &ExternalAPIConfig{
+		ExternalAPIKey: externalAPIKey,
+		BaseURL:        baseURL,
+	}
 }
