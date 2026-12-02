@@ -7,6 +7,7 @@ import (
 	"CurrencyExchangeRateService/internal/transport/httpgen"
 	"context"
 	"errors"
+	"log/slog"
 	"regexp"
 	"strings"
 	"time"
@@ -48,6 +49,7 @@ func (service CurrencyExchangeRateService) CreateRateUpdate(ctx context.Context,
 
 	newUUID, err := uuid.NewV7()
 	if err != nil {
+		slog.Error("failed to generate rate update ID", "error", err, "pair", request.Body.Pair)
 		return httpgen.CreateRateUpdate500JSONResponse{
 			Code:    "INTERNAL_ERROR",
 			Message: "failed to generate update identifier",
@@ -57,14 +59,16 @@ func (service CurrencyExchangeRateService) CreateRateUpdate(ctx context.Context,
 	// todo: should be schedule update and return uuid
 	res, err := service.externalService.UpdateExchangeRates(ctx, base, []string{target})
 	if err != nil {
+		slog.Error("external exchange rate request failed", "error", err, "pair", request.Body.Pair)
 		return httpgen.CreateRateUpdate500JSONResponse{
 			Code:    "EXTERNAL_API_ERROR",
-			Message: err.Error(),
+			Message: "exchange rate provider request failed",
 		}, nil
 	}
 
 	rateValue, exists := res.Rates[target]
 	if !exists {
+		slog.Warn("exchange rate not available for requested pair", "pair", request.Body.Pair)
 		return httpgen.CreateRateUpdate400JSONResponse{
 			Code:    "UNSUPPORTED_CURRENCY_PAIR",
 			Message: "exchange rate not available for requested currency pair",
@@ -86,6 +90,7 @@ func (service CurrencyExchangeRateService) CreateRateUpdate(ctx context.Context,
 	}
 	err = service.updateStorage.CreateRateUpdate(ctx, update)
 	if err != nil {
+		slog.Error("failed to store rate update", "error", err, "update_id", newUUID)
 		return httpgen.CreateRateUpdate500JSONResponse{
 			Code:    "INTERNAL_ERROR",
 			Message: "failed to store exchange rate update",
@@ -101,6 +106,7 @@ func (service CurrencyExchangeRateService) CreateRateUpdate(ctx context.Context,
 			Location: &location,
 		},
 	}
+	slog.Info("rate update created", "update_id", newUUID, "pair", request.Body.Pair)
 
 	return response, nil
 }
@@ -116,6 +122,7 @@ func (service CurrencyExchangeRateService) GetRateUpdateByID(ctx context.Context
 
 	rateUpdate, err := service.updateStorage.GetRateUpdateByID(ctx, request.UpdateId)
 	if err != nil {
+		slog.Error("failed to load rate update", "error", err, "update_id", request.UpdateId)
 		return httpgen.GetRateUpdateByID500JSONResponse{
 			Code:    "INTERNAL_ERROR",
 			Message: "failed to load rate update",
@@ -146,6 +153,7 @@ func (service CurrencyExchangeRateService) GetRateUpdateByID(ctx context.Context
 		}, nil
 	case httpgen.Completed:
 		if rateUpdate.Rate == nil || rateUpdate.UpdatedAt == nil {
+			slog.Error("completed rate update is missing its rate or timestamp", "update_id", request.UpdateId)
 			return httpgen.GetRateUpdateByID500JSONResponse{
 				Code:    "INTERNAL_ERROR",
 				Message: "completed rate update is missing its rate or timestamp",
@@ -159,6 +167,7 @@ func (service CurrencyExchangeRateService) GetRateUpdateByID(ctx context.Context
 			UpdatedAt: rateUpdate.UpdatedAt.In(loc),
 		}, nil
 	default:
+		slog.Error("unknown rate update status", "update_id", request.UpdateId, "status", rateUpdate.Status)
 		return httpgen.GetRateUpdateByID500JSONResponse{
 			Code:    "INTERNAL_ERROR",
 			Message: "unknown rate update status",
@@ -209,18 +218,21 @@ func (service CurrencyExchangeRateService) GetLatestRate(ctx context.Context, re
 
 	latest, err := service.updateStorage.GetLatestCompletedRate(ctx, base, target)
 	if err != nil {
+		slog.Error("failed to load latest exchange rate", "error", err, "pair", request.Params.Pair)
 		return httpgen.GetLatestRate500JSONResponse{
 			Code:    "INTERNAL_ERROR",
 			Message: "failed to load latest exchange rate",
 		}, nil
 	}
 	if latest == nil {
+		slog.Warn("latest exchange rate not available", "pair", request.Params.Pair)
 		return httpgen.GetLatestRate404JSONResponse{
 			Code:    "QUOTE_NOT_FOUND",
 			Message: "no quote found for the requested currency pair",
 		}, nil
 	}
 	if latest.Rate == nil || latest.UpdatedAt == nil {
+		slog.Error("completed rate update is missing its rate or timestamp", "update_id", latest.ID)
 		return httpgen.GetLatestRate500JSONResponse{
 			Code:    "INTERNAL_ERROR",
 			Message: "completed rate update is missing its rate or timestamp",

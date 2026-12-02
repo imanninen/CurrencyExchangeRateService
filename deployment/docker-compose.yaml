@@ -4,12 +4,13 @@ services:
       context: ..
       dockerfile: deployment/Dockerfile
     environment:
-      SERVICE_HOST: ${SERVICE_HOST:-0.0.0.0}
-      SERVICE_PORT: ${SERVICE_PORT:-8080}
-      EXTERNAL_API_KEY: ${EXTERNAL_API_KEY:-}
-      DATABASE_URL: postgres://${POSTGRES_USER:-exchange_user}:${POSTGRES_PASSWORD:-local_dev_password}@postgres:5432/${POSTGRES_DB:-exchange_db}?sslmode=disable
+      SERVICE_HOST: ${SERVICE_HOST:?set SERVICE_HOST in deployment/.env}
+      SERVICE_PORT: ${SERVICE_PORT:?set SERVICE_PORT in deployment/.env}
+      LOG_LEVEL: ${LOG_LEVEL:?set LOG_LEVEL in deployment/.env}
+      EXTERNAL_API_KEY: ${EXTERNAL_API_KEY:?set EXTERNAL_API_KEY in deployment/.env}
+      DATABASE_URL: postgres://${POSTGRES_USER:?set POSTGRES_USER in deployment/.env}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deployment/.env}@postgres:5432/${POSTGRES_DB:?set POSTGRES_DB in deployment/.env}?sslmode=disable
     ports:
-      - "${SERVICE_PORT:-8080}:${SERVICE_PORT:-8080}"
+      - "${SERVICE_PORT:?set SERVICE_PORT in deployment/.env}:${SERVICE_PORT:?set SERVICE_PORT in deployment/.env}"
     depends_on:
       postgres:
         condition: service_healthy
@@ -19,11 +20,11 @@ services:
       context: ./postgres
       dockerfile: Dockerfile
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-exchange_user}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local_dev_password}
-      POSTGRES_DB: ${POSTGRES_DB:-exchange_db}
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in deployment/.env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deployment/.env}
+      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in deployment/.env}
     ports:
-      - "${POSTGRES_PORT:-5433}:5432"
+      - "${POSTGRES_PORT:?set POSTGRES_PORT in deployment/.env}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:

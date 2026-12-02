@@ -79,13 +79,17 @@ func (e *ExternalUpdater) UpdateExchangeRates(ctx context.Context, baseCurrency 
 
 	resp, err := e.httpClient.Do(req)
 	if err != nil {
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			return nil, fmt.Errorf("external exchange rate request failed: %w", urlErr.Err)
+		}
 		return nil, errors.New("external exchange rate request failed")
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		bodySnippet, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return nil, fmt.Errorf("unexpected status %d from rate provider: %s", resp.StatusCode, string(bodySnippet))
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 512))
+		return nil, fmt.Errorf("unexpected status %d from rate provider", resp.StatusCode)
 	}
 
 	var payload currencyBeaconResponse

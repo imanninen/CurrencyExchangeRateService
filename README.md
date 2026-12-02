@@ -42,7 +42,7 @@ Docker Compose reads container settings from `deployment/.env`, not from the roo
 cp deployment/.env.example deployment/.env
 ```
 
-`deployment/.env` is ignored by Git and excluded from the Docker build context. If a PostgreSQL value is missing from it, the compose file uses local-development defaults.
+`deployment/.env` is ignored by Git and excluded from the Docker build context. The compose file has no fallback values: every variable from `deployment/.env.example` is required, and `docker compose` stops if one is missing or empty.
 
 PostgreSQL is published on host port `5433` (set by `POSTGRES_PORT`), because `5432` is often taken by a local PostgreSQL. Inside Compose the service still connects to `postgres:5432`; only connections from your machine use `localhost:5433`.
 
@@ -59,3 +59,7 @@ Set `TEST_DATABASE_URL` to a disposable PostgreSQL database URL to run the stora
 ```sh
 TEST_DATABASE_URL='postgres://exchange_user:local_dev_password@localhost:5433/exchange_db?sslmode=disable' go test ./internal/storage -run TestPostgresRateUpdateStorage
 ```
+
+## Logging
+
+The service uses Go's standard `log/slog` logger with text output. Set `LOG_LEVEL` to `debug`, `info`, `warn`, or `error`; if unset or invalid, it defaults to `info`.

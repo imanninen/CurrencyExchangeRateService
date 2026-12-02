@@ -6,14 +6,14 @@ import (
 	"CurrencyExchangeRateService/internal/transport/httpgen"
 	"context"
 	"errors"
-	"log"
+	"log/slog"
 	"net/http"
 	"os/signal"
 	"syscall"
 	"time"
 )
 
-func LaunchWithGracefulShutdown(cnf *config.ServiceConfig, extCnf *config.ExternalAPIConfig, updateStorage storage.RateUpdateStorage) {
+func LaunchWithGracefulShutdown(cnf *config.ServiceConfig, extCnf *config.ExternalAPIConfig, updateStorage storage.RateUpdateStorage) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
@@ -31,16 +31,28 @@ func LaunchWithGracefulShutdown(cnf *config.ServiceConfig, extCnf *config.Extern
 		IdleTimeout:  60 * time.Second,
 	}
 
+	serverErr := make(chan error, 1)
 	go func() {
-		log.Printf("listening on %s", cnf.Address())
+		slog.Info("HTTP server listening", "address", cnf.Address())
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Fatalf("server error: %v", err)
+			serverErr <- err
 		}
 	}()
 
-	<-ctx.Done()
+	select {
+	case err := <-serverErr:
+		slog.Error("HTTP server failed", "error", err)
+		return err
+	case <-ctx.Done():
+		slog.Info("shutdown signal received")
+	}
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	_ = srv.Shutdown(shutdownCtx)
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		slog.Error("HTTP server shutdown failed", "error", err)
+		return err
+	}
+	slog.Info("HTTP server stopped")
+	return nil
 }

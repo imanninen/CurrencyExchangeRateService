@@ -12,6 +12,7 @@ type ServiceConfig struct {
 	ServiceHost string
 	ServicePort string
 	DatabaseURL string
+	LogLevel    string
 }
 
 type ExternalAPIConfig struct {
@@ -35,11 +36,15 @@ func LoadConfig() (*ServiceConfig, error) {
 	if databaseURL == "" {
 		return nil, errors.New("DATABASE_URL environment variable is required")
 	}
-
+	logLevel := os.Getenv("LOG_LEVEL")
+	if logLevel == "" {
+		logLevel = "info"
+	}
 	return &ServiceConfig{
 		ServicePort: port,
 		ServiceHost: os.Getenv("SERVICE_HOST"),
 		DatabaseURL: databaseURL,
+		LogLevel:    logLevel,
 	}, nil
 }
 
