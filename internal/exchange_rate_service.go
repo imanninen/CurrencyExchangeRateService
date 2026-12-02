@@ -20,12 +20,14 @@ var _ httpgen.StrictServerInterface = CurrencyExchangeRateService{}
 
 type CurrencyExchangeRateService struct {
 	externalService *service.ExternalUpdater
-	rateStorage     *storage.CurrencyExchangeRateStorage
-	updateStorage   *storage.CurrencyExchangeRateUpdateStorage
+	updateStorage   storage.RateUpdateStorage
 }
 
-func NewCurrencyExchangeRateService(cnf *config.ExternalAPIConfig) CurrencyExchangeRateService {
-	return CurrencyExchangeRateService{service.NewExternalUpdater(cnf), storage.NewCurrencyExchangeRateStorage(), storage.NewCurrencyExchangeRateUpdateStorage()}
+func NewCurrencyExchangeRateService(cnf *config.ExternalAPIConfig, updateStorage storage.RateUpdateStorage) CurrencyExchangeRateService {
+	return CurrencyExchangeRateService{
+		externalService: service.NewExternalUpdater(cnf),
+		updateStorage:   updateStorage,
+	}
 }
 
 func (service CurrencyExchangeRateService) CreateRateUpdate(ctx context.Context, request httpgen.CreateRateUpdateRequestObject) (httpgen.CreateRateUpdateResponseObject, error) {
@@ -74,31 +76,19 @@ func (service CurrencyExchangeRateService) CreateRateUpdate(ctx context.Context,
 		updatedAt = time.Now().UTC()
 	}
 
-	err = service.rateStorage.AddRateEntry(storage.CurrencyExchangeRate{
-		BaseCurrency:   base,
-		TargetCurrency: target,
-		Rate:           rateValue,
-		Time:           updatedAt,
-		UpdateID:       newUUID,
-	})
-	if err != nil {
-		return httpgen.CreateRateUpdate500JSONResponse{
-			Code:    "INTERNAL_ERROR",
-			Message: "failed to store exchange rate",
-		}, nil
-	}
-
 	update := storage.RateUpdate{
+		ID:             newUUID,
 		BaseCurrency:   base,
 		TargetCurrency: target,
 		Status:         string(httpgen.Completed),
-		UpdateTime:     updatedAt,
+		Rate:           &rateValue,
+		UpdatedAt:      &updatedAt,
 	}
-	err = service.updateStorage.AddRateUpdate(update, newUUID)
+	err = service.updateStorage.CreateRateUpdate(ctx, update)
 	if err != nil {
 		return httpgen.CreateRateUpdate500JSONResponse{
 			Code:    "INTERNAL_ERROR",
-			Message: "failed to store rate update",
+			Message: "failed to store exchange rate update",
 		}, nil
 	}
 
@@ -124,7 +114,7 @@ func (service CurrencyExchangeRateService) GetRateUpdateByID(ctx context.Context
 		}, nil
 	}
 
-	rateUpdate, err := service.updateStorage.GetRateUpdateByID(request.UpdateId)
+	rateUpdate, err := service.updateStorage.GetRateUpdateByID(ctx, request.UpdateId)
 	if err != nil {
 		return httpgen.GetRateUpdateByID500JSONResponse{
 			Code:    "INTERNAL_ERROR",
@@ -148,34 +138,25 @@ func (service CurrencyExchangeRateService) GetRateUpdateByID(ctx context.Context
 			Status:   httpgen.Pending,
 		}, nil
 	case httpgen.Failed:
-		errMsg := rateUpdate.Error
-		if errMsg == "" {
-			errMsg = "background rate update failed"
-		}
 		return httpgen.GetRateUpdateByID422JSONResponse{
 			UpdateId: request.UpdateId,
 			Pair:     pair,
 			Status:   httpgen.Failed,
-			Error:    errMsg,
+			Error:    "background rate update failed",
 		}, nil
 	case httpgen.Completed:
-		rate := service.rateStorage.GetRateEntry(request.UpdateId)
-		if rate == nil {
+		if rateUpdate.Rate == nil || rateUpdate.UpdatedAt == nil {
 			return httpgen.GetRateUpdateByID500JSONResponse{
 				Code:    "INTERNAL_ERROR",
-				Message: "exchange rate entry not found for completed update",
+				Message: "completed rate update is missing its rate or timestamp",
 			}, nil
-		}
-		updateTime := rateUpdate.UpdateTime
-		if updateTime.IsZero() {
-			updateTime = rate.Time
 		}
 		return httpgen.GetRateUpdateByID200JSONResponse{
 			UpdateId:  request.UpdateId,
 			Pair:      pair,
 			Status:    httpgen.Completed,
-			Rate:      rate.Rate,
-			UpdatedAt: updateTime.In(loc),
+			Rate:      *rateUpdate.Rate,
+			UpdatedAt: rateUpdate.UpdatedAt.In(loc),
 		}, nil
 	default:
 		return httpgen.GetRateUpdateByID500JSONResponse{
@@ -226,17 +207,29 @@ func (service CurrencyExchangeRateService) GetLatestRate(ctx context.Context, re
 		}, nil
 	}
 
-	latest := service.rateStorage.GetLatestRateEntry(base, target)
+	latest, err := service.updateStorage.GetLatestCompletedRate(ctx, base, target)
+	if err != nil {
+		return httpgen.GetLatestRate500JSONResponse{
+			Code:    "INTERNAL_ERROR",
+			Message: "failed to load latest exchange rate",
+		}, nil
+	}
 	if latest == nil {
 		return httpgen.GetLatestRate404JSONResponse{
 			Code:    "QUOTE_NOT_FOUND",
 			Message: "no quote found for the requested currency pair",
 		}, nil
 	}
+	if latest.Rate == nil || latest.UpdatedAt == nil {
+		return httpgen.GetLatestRate500JSONResponse{
+			Code:    "INTERNAL_ERROR",
+			Message: "completed rate update is missing its rate or timestamp",
+		}, nil
+	}
 
 	return httpgen.GetLatestRate200JSONResponse{
 		Pair:      request.Params.Pair,
-		Rate:      latest.Rate,
-		UpdatedAt: latest.Time.In(loc),
+		Rate:      *latest.Rate,
+		UpdatedAt: latest.UpdatedAt.In(loc),
 	}, nil
 }

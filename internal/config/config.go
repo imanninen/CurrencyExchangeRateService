@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"net"
 	"os"
 
@@ -30,10 +31,15 @@ func LoadConfig() (*ServiceConfig, error) {
 		port = "8080"
 	}
 
+	databaseURL := os.Getenv("DATABASE_URL")
+	if databaseURL == "" {
+		return nil, errors.New("DATABASE_URL environment variable is required")
+	}
+
 	return &ServiceConfig{
 		ServicePort: port,
 		ServiceHost: os.Getenv("SERVICE_HOST"),
-		DatabaseURL: os.Getenv("DATABASE_URL"),
+		DatabaseURL: databaseURL,
 	}, nil
 }
 

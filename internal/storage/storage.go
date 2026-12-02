@@ -1,96 +1,112 @@
 package storage
 
 import (
-	"container/list"
+	"context"
+	"errors"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
 )
 
-type CurrencyExchangeRate struct {
-	BaseCurrency   string
-	TargetCurrency string
-	Rate           float64
-	Time           time.Time
-	UpdateID       uuid.UUID
-}
+var ErrRateUpdateNotFound = errors.New("rate update not found")
 
 type RateUpdate struct {
+	ID             uuid.UUID
 	BaseCurrency   string
 	TargetCurrency string
 	Status         string
-	UpdateTime     time.Time
-	Error          string
+	Rate           *float64
+	UpdatedAt      *time.Time
 }
 
-type CurrencyExchangeRateStorage struct {
-	lock    sync.Mutex
-	storage list.List
+type RateUpdateStorage interface {
+	CreateRateUpdate(ctx context.Context, update RateUpdate) error
+
+	UpdateRate(ctx context.Context, update RateUpdate) error
+	GetRateUpdateByID(ctx context.Context, id uuid.UUID) (*RateUpdate, error)
+	GetLatestCompletedRate(ctx context.Context, baseCurrency, targetCurrency string) (*RateUpdate, error)
 }
-type CurrencyExchangeRateUpdateStorage struct {
-	lock    sync.Mutex
+
+type InMemoryRateUpdateStorage struct {
+	lock    sync.RWMutex
 	storage map[uuid.UUID]RateUpdate
 }
 
-func NewCurrencyExchangeRateStorage() *CurrencyExchangeRateStorage {
-	return &CurrencyExchangeRateStorage{}
-}
-
-func NewCurrencyExchangeRateUpdateStorage() *CurrencyExchangeRateUpdateStorage {
-	return &CurrencyExchangeRateUpdateStorage{storage: make(map[uuid.UUID]RateUpdate)}
-}
-
-func (s *CurrencyExchangeRateUpdateStorage) AddRateUpdate(entry RateUpdate, id uuid.UUID) error {
+func (s *InMemoryRateUpdateStorage) UpdateRate(ctx context.Context, update RateUpdate) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	s.lock.Lock()
 	defer s.lock.Unlock()
-	s.storage[id] = entry
+
+	stored, ok := s.storage[update.ID]
+	if !ok {
+		return ErrRateUpdateNotFound
+	}
+	stored.Status = update.Status
+	stored.Rate = update.Rate
+	stored.UpdatedAt = update.UpdatedAt
+	s.storage[update.ID] = cloneRateUpdate(stored)
 	return nil
 }
 
-func (s *CurrencyExchangeRateUpdateStorage) GetRateUpdateByID(id uuid.UUID) (*RateUpdate, error) {
+func NewInMemoryRateUpdateStorage() *InMemoryRateUpdateStorage {
+	return &InMemoryRateUpdateStorage{storage: make(map[uuid.UUID]RateUpdate)}
+}
+
+func (s *InMemoryRateUpdateStorage) CreateRateUpdate(ctx context.Context, update RateUpdate) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	s.lock.Lock()
 	defer s.lock.Unlock()
+	s.storage[update.ID] = cloneRateUpdate(update)
+	return nil
+}
+
+func (s *InMemoryRateUpdateStorage) GetRateUpdateByID(ctx context.Context, id uuid.UUID) (*RateUpdate, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	s.lock.RLock()
+	defer s.lock.RUnlock()
 	entry, ok := s.storage[id]
 	if !ok {
 		return nil, nil
 	}
-	return &entry, nil
+	cloned := cloneRateUpdate(entry)
+	return &cloned, nil
 }
 
-func (s *CurrencyExchangeRateStorage) AddRateEntry(entry CurrencyExchangeRate) error {
-	s.lock.Lock()
-	defer s.lock.Unlock()
-	s.storage.PushBack(entry)
-	return nil
-}
+func (s *InMemoryRateUpdateStorage) GetLatestCompletedRate(ctx context.Context, baseCurrency, targetCurrency string) (*RateUpdate, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	s.lock.RLock()
+	defer s.lock.RUnlock()
 
-func (s *CurrencyExchangeRateStorage) GetRateEntry(updateID uuid.UUID) *CurrencyExchangeRate {
-	s.lock.Lock()
-	defer s.lock.Unlock()
-
-	for e := s.storage.Front(); e != nil; e = e.Next() {
-		entry := e.Value.(CurrencyExchangeRate)
-		if entry.UpdateID == updateID {
-			return &entry
+	var latest *RateUpdate
+	for _, entry := range s.storage {
+		if entry.BaseCurrency != baseCurrency || entry.TargetCurrency != targetCurrency || entry.Status != "completed" || entry.Rate == nil || entry.UpdatedAt == nil {
+			continue
+		}
+		if latest == nil || entry.UpdatedAt.After(*latest.UpdatedAt) {
+			cloned := cloneRateUpdate(entry)
+			latest = &cloned
 		}
 	}
-	return nil
+	return latest, nil
 }
 
-func (s *CurrencyExchangeRateStorage) GetLatestRateEntry(baseCurrency, targetCurrency string) *CurrencyExchangeRate {
-	s.lock.Lock()
-	defer s.lock.Unlock()
-
-	var latest *CurrencyExchangeRate
-	for e := s.storage.Back(); e != nil; e = e.Prev() {
-		entry := e.Value.(CurrencyExchangeRate)
-		if entry.BaseCurrency == baseCurrency && entry.TargetCurrency == targetCurrency {
-			if latest == nil || entry.Time.After(latest.Time) {
-				candidate := entry
-				latest = &candidate
-			}
-		}
+func cloneRateUpdate(update RateUpdate) RateUpdate {
+	if update.Rate != nil {
+		rate := *update.Rate
+		update.Rate = &rate
 	}
-	return latest
+	if update.UpdatedAt != nil {
+		updatedAt := *update.UpdatedAt
+		update.UpdatedAt = &updatedAt
+	}
+	return update
 }

@@ -2,6 +2,7 @@ package internal
 
 import (
 	"CurrencyExchangeRateService/internal/config"
+	"CurrencyExchangeRateService/internal/storage"
 	"CurrencyExchangeRateService/internal/transport/httpgen"
 	"context"
 	"errors"
@@ -12,12 +13,12 @@ import (
 	"time"
 )
 
-func LaunchWithGracefulShutdown(cnf *config.ServiceConfig, extCnf *config.ExternalAPIConfig) {
+func LaunchWithGracefulShutdown(cnf *config.ServiceConfig, extCnf *config.ExternalAPIConfig, updateStorage storage.RateUpdateStorage) {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
 	mux := http.NewServeMux()
-	service := NewCurrencyExchangeRateService(extCnf)
+	service := NewCurrencyExchangeRateService(extCnf, updateStorage)
 	strictHandler := httpgen.NewStrictHandler(service, []httpgen.StrictMiddlewareFunc{})
 
 	httpgen.HandlerFromMux(strictHandler, mux)
