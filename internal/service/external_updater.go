@@ -25,7 +25,7 @@ type ExchangeRatesResult struct {
 	Rates     map[string]float64
 }
 
-type currencyBeaconResponse struct {
+type externalRateResponse struct {
 	Meta struct {
 		Code       int    `json:"code"`
 		Disclaimer string `json:"disclaimer"`
@@ -48,34 +48,20 @@ func NewExternalUpdater(externalConfig *config.ExternalAPIConfig) *ExternalUpdat
 }
 
 func (e *ExternalUpdater) UpdateExchangeRates(ctx context.Context, baseCurrency string, targetCurrencies []string) (*ExchangeRatesResult, error) {
-	if baseCurrency == "" {
-		return nil, errors.New("baseCurrency is required")
-	}
 	if len(targetCurrencies) == 0 {
 		return nil, errors.New("at least one target currency is required")
 	}
 
-	endpoint, err := url.JoinPath(e.baseURL, "latest")
+	parsedURL, err := e.getURL(baseCurrency)
 	if err != nil {
-		return nil, fmt.Errorf("join endpoint path: %w", err)
+		return nil, fmt.Errorf("get url: %w", err)
 	}
+	e.constructQuery(parsedURL, baseCurrency, targetCurrencies)
 
-	parsedURL, err := url.Parse(endpoint)
-	if err != nil {
-		return nil, fmt.Errorf("parse endpoint url: %w", err)
-	}
-
-	query := parsedURL.Query()
-	query.Set("api_key", e.externalAPIKey)
-	query.Set("base", baseCurrency)
-	query.Set("symbols", strings.Join(targetCurrencies, ","))
-	parsedURL.RawQuery = query.Encode()
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, parsedURL.String(), nil)
+	req, err := createExternalRequest(ctx, parsedURL)
 	if err != nil {
 		return nil, fmt.Errorf("create request: %w", err)
 	}
-	req.Header.Set("Accept", "application/json")
 
 	resp, err := e.httpClient.Do(req)
 	if err != nil {
@@ -92,7 +78,7 @@ func (e *ExternalUpdater) UpdateExchangeRates(ctx context.Context, baseCurrency 
 		return nil, fmt.Errorf("unexpected status %d from rate provider", resp.StatusCode)
 	}
 
-	var payload currencyBeaconResponse
+	var payload externalRateResponse
 	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
 		return nil, fmt.Errorf("decode rate provider response: %w", err)
 	}
@@ -106,4 +92,38 @@ func (e *ExternalUpdater) UpdateExchangeRates(ctx context.Context, baseCurrency 
 		UpdatedAt: payload.Response.Date.UTC(),
 		Rates:     payload.Response.Rates,
 	}, nil
+}
+
+func (e *ExternalUpdater) getURL(baseCurrency string) (*url.URL, error) {
+	if baseCurrency == "" {
+		return nil, errors.New("baseCurrency is required")
+	}
+
+	endpoint, err := url.JoinPath(e.baseURL, "latest")
+	if err != nil {
+		return nil, fmt.Errorf("join endpoint path: %w", err)
+	}
+
+	parsedURL, err := url.Parse(endpoint)
+	if err != nil {
+		return nil, fmt.Errorf("parse endpoint url: %w", err)
+	}
+	return parsedURL, nil
+}
+
+func (e *ExternalUpdater) constructQuery(parsedURL *url.URL, baseCurrency string, targetCurrencies []string) {
+	query := parsedURL.Query()
+	query.Set("api_key", e.externalAPIKey)
+	query.Set("base", baseCurrency)
+	query.Set("symbols", strings.Join(targetCurrencies, ","))
+	parsedURL.RawQuery = query.Encode()
+}
+
+func createExternalRequest(ctx context.Context, parsedURL *url.URL) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, parsedURL.String(), nil)
+	if err != nil {
+		return nil, fmt.Errorf("create request: %w", err)
+	}
+	req.Header.Set("Accept", "application/json")
+	return req, nil
 }

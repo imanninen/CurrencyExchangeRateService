@@ -28,12 +28,7 @@ func main() {
 
 	connectCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	pool, err := storage.NewPostgresPool(connectCtx, cnf.DatabaseURL)
-	if err != nil {
-		// Do not log the underlying error: driver errors can contain the connection URL.
-		slog.Error("failed to connect to database")
-		os.Exit(1)
-	}
+	pool := storage.Setup(connectCtx, cnf.DatabaseURL)
 	defer pool.Close()
 	slog.Info("connected to database")
 

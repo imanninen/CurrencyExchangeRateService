@@ -1,4 +1,4 @@
 package service
 
-type UpdateService struct {
+type UpdateScheduleService struct {
 }

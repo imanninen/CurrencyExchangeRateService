@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"os"
 	"time"
 
 	"github.com/google/uuid"
@@ -14,6 +16,16 @@ import (
 
 type PostgresRateUpdateStorage struct {
 	pool *pgxpool.Pool
+}
+
+func Setup(connectCtx context.Context, url string) *pgxpool.Pool {
+	pool, err := NewPostgresPool(connectCtx, url)
+	if err != nil {
+		// Do not log the underlying error: driver errors can contain the connection URL.
+		slog.Error("failed to connect to database")
+		os.Exit(1)
+	}
+	return pool
 }
 
 func NewPostgresRateUpdateStorage(pool *pgxpool.Pool) *PostgresRateUpdateStorage {
