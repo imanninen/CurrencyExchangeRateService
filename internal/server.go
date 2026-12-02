@@ -2,6 +2,7 @@ package internal
 
 import (
 	"CurrencyExchangeRateService/internal/config"
+	svc "CurrencyExchangeRateService/internal/service"
 	"CurrencyExchangeRateService/internal/storage"
 	"CurrencyExchangeRateService/internal/transport/httpgen"
 	"context"
@@ -9,17 +10,45 @@ import (
 	"log/slog"
 	"net/http"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
+)
+
+var scheduledTargets = []string{"EUR", "MXN"}
+
+const (
+	updateWorkers           = 4
+	updateQueueSize         = 100
+	updateRateLimit         = 5
+	updateRateLimitPeriod   = time.Hour
+	scheduledUpdateInterval = time.Hour
 )
 
 func LaunchWithGracefulShutdown(cnf *config.ServiceConfig, extCnf *config.ExternalAPIConfig, updateStorage storage.RateUpdateStorage) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
+	fetcher := svc.NewExternalUpdater(extCnf)
+
+	scheduler := svc.NewUpdateScheduleService(fetcher, updateStorage, updateWorkers, updateQueueSize)
+	scheduler.Start()
+
+	periodicCtx, stopPeriodic := context.WithCancel(ctx)
+	var periodicDone sync.WaitGroup
+	periodic := svc.NewPeriodicUpdater(fetcher, updateStorage, scheduledUpdateInterval, svc.CrossCurrency, scheduledTargets)
+	periodicDone.Go(func() { periodic.Run(periodicCtx) })
+
+	defer func() {
+		stopPeriodic()
+		periodicDone.Wait()
+		scheduler.Stop()
+		slog.Info("background updates stopped")
+	}()
+
 	mux := http.NewServeMux()
-	service := NewCurrencyExchangeRateService(extCnf, updateStorage)
-	strictHandler := httpgen.NewStrictHandler(service, []httpgen.StrictMiddlewareFunc{})
+	apiService := NewCurrencyExchangeRateService(updateStorage, scheduler, svc.NewUpdateLimiter(updateRateLimit, updateRateLimitPeriod))
+	strictHandler := httpgen.NewStrictHandler(apiService, []httpgen.StrictMiddlewareFunc{})
 
 	httpgen.HandlerFromMux(strictHandler, mux)
 

@@ -11,6 +11,13 @@ import (
 
 var ErrRateUpdateNotFound = errors.New("rate update not found")
 
+// Status values stored in rate_updates.status.
+const (
+	StatusPending   = "pending"
+	StatusCompleted = "completed"
+	StatusFailed    = "failed"
+)
+
 type RateUpdate struct {
 	ID             uuid.UUID
 	BaseCurrency   string
@@ -88,7 +95,7 @@ func (s *InMemoryRateUpdateStorage) GetLatestCompletedRate(ctx context.Context, 
 
 	var latest *RateUpdate
 	for _, entry := range s.storage {
-		if entry.BaseCurrency != baseCurrency || entry.TargetCurrency != targetCurrency || entry.Status != "completed" || entry.Rate == nil || entry.UpdatedAt == nil {
+		if entry.BaseCurrency != baseCurrency || entry.TargetCurrency != targetCurrency || entry.Status != StatusCompleted || entry.Rate == nil || entry.UpdatedAt == nil {
 			continue
 		}
 		if latest == nil || entry.UpdatedAt.After(*latest.UpdatedAt) {

@@ -38,6 +38,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: >
+            Update request limit exceeded and no stored quote is available for the
+            requested currency pair. When a stored (or derived) quote exists, the service
+            returns 202 with an already completed update instead.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "500":
           description: Internal server error
           content:

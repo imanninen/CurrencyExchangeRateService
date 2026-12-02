@@ -503,6 +503,20 @@ func (response CreateRateUpdate400JSONResponse) VisitCreateRateUpdateResponse(w 
 	return err
 }
 
+type CreateRateUpdate429JSONResponse ErrorResponse
+
+func (response CreateRateUpdate429JSONResponse) VisitCreateRateUpdateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateRateUpdate500JSONResponse ErrorResponse
 
 func (response CreateRateUpdate500JSONResponse) VisitCreateRateUpdateResponse(w http.ResponseWriter) error {
